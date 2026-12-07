@@ -11,7 +11,7 @@
    주소가 달라(cross-origin) 여기를 거치지 않습니다.
    ────────────────────────────────────────────────────────────── */
 
-var VERSION = '2.3.0';
+var VERSION = '2.4.0';
 var CACHE = 'donworry-' + VERSION;
 
 var SHELL = [

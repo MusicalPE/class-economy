@@ -50,6 +50,7 @@ function dwCheckServer() {
     dwRenderServer();
   }
   call('getServerInfo').then(function (r) {
+    DW_SERVER.cloud = (r && r.cloud) || ''; DW_SERVER.name = (r && r.name) || '';
     done(r && r.version, r && r.sheetUrl);
   })['catch'](function () {
     // 2.2.0 보다 앞선 판에는 getServerInfo 가 없습니다. 판 번호만 묻습니다.
@@ -64,6 +65,7 @@ function dwGuideBtn(small) {
 }
 
 function dwRenderServer() {
+  if (window.CE_CLOUD) return dwRenderCloud();
   var old = dwIsOld();
   var v = DW_SERVER.version || '알 수 없음';
 
@@ -93,6 +95,20 @@ function dwRenderServer() {
       line.style.display = 'none';
     }
   }
+}
+
+/* 돈워리 3: 라이브러리가 없고 늘 최신으로 열림 */
+function dwRenderCloud() {
+  var box = document.getElementById('conn-info');
+  if (box) {
+    box.innerHTML =
+      '<div class="conn-row"><span class="k">판</span><span class="v"><b>돈워리 ' + (DW_SERVER.cloud || '3') + '</b> <span class="conn-ok">늘 최신으로 열려요</span></span></div>' +
+      '<div class="conn-row"><span class="k">학급</span><span class="v"><b>' + String(DW_SERVER.name || '').replace(/[<>&]/g, '') + '</b></span></div>' +
+      '<div class="conn-row"><span class="k">저장</span><span class="v">암호화해서 저장해요 ' +
+      '<button type="button" class="btn btn-gold btn-sm" onclick="window.CE_cloudSpace&&CE_cloudSpace()">학급 공간 · QR</button></span></div>';
+  }
+  var line = document.getElementById('dw-old-line');
+  if (line) line.style.display = 'none';
 }
 
 /* 다른 창 위에 겹쳐 뜨는 안내 창 */

@@ -34,6 +34,13 @@ if (only !== 'static') {
     runBrowser = null;
   }
   if (runBrowser) section('[ 화면 검사 ]', await runBrowser());
+  if (runBrowser) {
+    const rows = [];
+    const { runCloud } = await import('./cloud.mjs');
+    try { await runCloud((name, ok, detail) => rows.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) })); }
+    catch (e) { rows.push({ name: '돈워리 3 검사가 끝까지 가지 못함', ok: false, detail: String(e.message || e).split('\n')[0] }); }
+    section('[ 돈워리 3 (구글 로그인판) 검사 ]', rows);
+  }
 }
 
 const bad = results.filter(r => !r.ok);

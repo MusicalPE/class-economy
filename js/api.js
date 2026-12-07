@@ -23,9 +23,26 @@
      한 번 들어온 기기는 다음부터 주소 없이 들어와도 된다. */
   var fromUrl = DEMO ? '' : qs('app');
   if (fromUrl) {
-    try { localStorage.setItem(KEY, fromUrl); } catch (e) {}
+    try { localStorage.setItem(KEY, fromUrl); localStorage.setItem('DW_MODE', 'sheet'); } catch (e) {}
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
+
+  /* 돈워리 3 (설치 없이 구글 로그인): ?c=<학급> 또는 ?cloud (내 학급 목록).
+     한 번 들어온 기기는 주소 없이 열어도(홈 화면 앱) 그 학급으로 갑니다. */
+  var CLOUD_ID = DEMO ? '' : qs('c');
+  var CLOUD = !DEMO && (!!CLOUD_ID || /[?&]cloud(=|&|$)/.test(location.search));
+  if (!DEMO && !CLOUD && !fromUrl) {
+    try {
+      if (localStorage.getItem('DW_MODE') === 'cloud' && localStorage.getItem('dw3:last')) {
+        CLOUD = true; CLOUD_ID = JSON.parse(localStorage.getItem('dw3:last')) || '';
+      }
+    } catch (e) {}
+  }
+  if (CLOUD) {
+    try { localStorage.setItem('DW_MODE', 'cloud'); } catch (e) {}
+    window.DW3 = { cid: CLOUD_ID };
+  }
+  window.CE_CLOUD = CLOUD;
 
   function getUrl() {
     try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; }
@@ -53,7 +70,7 @@
     if (!demoLoad) {
       demoLoad = new Promise(function (res, rej) {
         var sc = document.createElement('script');
-        sc.src = 'js/demo.js?v=2.2.0';
+        sc.src = 'js/demo.js?v=2.4.0';
         sc.onload = res;
         sc.onerror = function () { rej(new Error('미리보기를 불러오지 못했어요.')); };
         document.head.appendChild(sc);
@@ -62,9 +79,18 @@
     return demoLoad.then(function () { return window.CE_demoCall(fn, args); });
   }
 
+  var cloudLoad = null;
+  function cloudCall(fn, args) {
+    if (!cloudLoad) cloudLoad = import('../cloud/js/cloud.js?v=3.0.0');
+    return cloudLoad.then(function (m) { return m.call(fn, args); });
+  }
+  if (CLOUD && !CLOUD_ID) cloudCall('ping', [])['catch'](function () {});   // 학급 없이(?cloud) 들어오면 바로 입구 화면
+  window.CE_cloudSpace = function () { return cloudLoad && cloudLoad.then(function (m) { return m.spacePage(); }); };
+
   window.call = function (fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     if (DEMO) return demoCall(fn, args);
+    if (CLOUD) return cloudCall(fn, args);
     var url = getUrl();
 
     if (!url) {
@@ -172,6 +198,12 @@
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') btn.click();
     });
+
+    var alt = document.createElement('div');
+    alt.setAttribute('style', 'font-size:12.5px;color:#6b7280;line-height:1.6;margin-top:16px;padding-top:14px;border-top:1px solid #eef0f3');
+    alt.innerHTML = '설치 없이 쓰는 <b>돈워리 3</b>을 받으셨다면 ' +
+      '<a href="?cloud" style="color:#1b2a4a;font-weight:700">구글 로그인으로 들어가기</a>';
+    card.appendChild(alt);
 
     wrap.appendChild(card);
     document.body.appendChild(wrap);
@@ -305,7 +337,7 @@
   }
 
   /* 주소가 없으면 화면이 뜨기 전에 먼저 막는다 */
-  if (!DEMO && !getUrl()) {
+  if (!DEMO && !CLOUD && !getUrl()) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', showSetup);
     } else {

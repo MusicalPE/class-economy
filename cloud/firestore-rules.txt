@@ -1,0 +1,81 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function google() { return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+    function isMember(c) { return google() && exists(/databases/$(database)/documents/classes/$(c)/members/$(request.auth.uid)); }
+    function isOwner(c) { return google() && get(/databases/$(database)/documents/classes/$(c)).data.owner == request.auth.uid; }
+    // 운영자: 파이어베이스 콘솔에서 admins/{계정 UID} 문서를 만들어 둔 계정 (앱에서는 만들 수 없음)
+    function isAdmin() { return google() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function gateOk(d) { return d.gate is string && d.gate == get(/databases/$(database)/documents/gate/main).data.hash; }
+
+    match /users/{uid} {
+      allow read, write: if google() && request.auth.uid == uid;
+    }
+    match /admins/{uid} {
+      allow get: if google() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    // 가입 코드: 운영자만 읽고 고침 (규칙 안에서만 맞춰 봄)
+    match /gate/{g} {
+      allow read, write: if isAdmin();
+    }
+    // 선생님 초대 코드: 코드를 아는 사람만 하나씩 열어 볼 수 있음 (목록 보기 불가)
+    match /invites/{code} {
+      allow get: if google();
+      allow create: if isMember(request.resource.data.cid) && request.resource.data.keys().hasOnly(['cid', 'by', 'exp']);
+      allow delete: if google() && isMember(resource.data.cid);
+    }
+
+    match /classes/{c} {
+      // 새 학급은 가입 코드가 맞아야 만들 수 있음 (운영자는 그냥 만듦)
+      allow create: if google() && request.resource.data.owner == request.auth.uid && (isAdmin() || gateOk(request.resource.data));
+      allow get: if isMember(c);
+      allow list: if isAdmin();
+      // 선생님은 쓰기표만 바꿀 수 있고, 주인·잠금 열쇠(crypto)는 주인만
+      allow update: if isMember(c)
+        && request.resource.data.owner == resource.data.owner
+        && (isOwner(c) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner', 'crypto', 'gate']));
+      allow delete: if isOwner(c);
+
+      match /members/{uid} {
+        allow read: if isMember(c);
+        allow create: if google() && request.auth.uid == uid && (
+          (get(/databases/$(database)/documents/classes/$(c)).data.owner == uid && request.resource.data.role == 'owner')
+          || (request.resource.data.role == 'teacher'
+              && request.resource.data.code is string
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.cid == c
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.exp > request.time.toMillis()));
+        allow update: if isOwner(c);
+        allow delete: if google() && (request.auth.uid == uid || isOwner(c));
+      }
+      // 학급 이름(pub) · 저장 차례(rev): 학급 주소를 아는 기기만 읽고, 선생님만 씀
+      match /meta/{m} {
+        allow get: if signedIn();
+        allow write: if isMember(c);
+      }
+      // 표 — 모두 암호문. 학급 주소를 아는 기기만 읽고, 선생님만 씀
+      match /book/{d} {
+        allow get, list: if signedIn();
+        allow write: if isMember(c);
+      }
+      // 쓰기표: 규칙 안에서 exists() 로만 확인 (아무도 읽을 수 없음)
+      match /keys/{w} {
+        allow read: if false;
+        allow write: if isMember(c);
+      }
+      // 학생 요청: 쓰기표가 맞는 기기만 만들 수 있음. 고치기·지우기는 선생님만
+      match /inbox/{id} {
+        allow get, list: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['box', 'w', 't'])
+          && request.resource.data.box is map && request.resource.data.box.ct is string && request.resource.data.box.ct.size() <= 20000
+          && request.resource.data.t == request.time
+          && request.resource.data.w is string && request.resource.data.w.size() <= 40
+          && exists(/databases/$(database)/documents/classes/$(c)/keys/$(request.resource.data.w));
+        allow update, delete: if isMember(c);
+      }
+    }
+  }
+}
