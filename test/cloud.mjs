@@ -164,14 +164,28 @@ export async function runCloud(add) {
     await t2.fill('#dwPw', rc); await t2.click('#dwGo');
     await t2.waitForFunction(() => document.querySelector('#admin-pw') && document.querySelector('#admin-pw').value === 'google', null, { timeout: 20000 });
     add('다른 기기: 복구 코드로 열림', true);
+    // 여러 번 겹쳐 봄 (읽는 순서가 어긋나면 가끔만 드러나서) — 10원씩 5번 × 두 기기
     await tcall(t2, 'loadAll'); await tcall(t, 'loadAll');
-    await Promise.all([
-      tcall(t, 'payBonus', [{ studentNums: ['3'], amount: 500, reason: '가', month: 12 }]),
-      tcall(t2, 'payBonus', [{ studentNums: ['3'], amount: 700, reason: '나', month: 12 }])
-    ]);
+    for (let k = 0; k < 5; k++) {
+      await Promise.all([
+        tcall(t, 'payBonus', [{ studentNums: ['3'], amount: 10, reason: '가' + k, month: 12 }]),
+        tcall(t2, 'payBonus', [{ studentNums: ['3'], amount: 10, reason: '나' + k, month: 12 }]),
+        t.waitForTimeout(k * 37 % 90).then(() => tcall(t2, 'loadAll'))
+      ]);
+    }
+    // 일부러 어긋나게: 2번 기기가 새로 읽는 동안(저장 차례 읽기가 늦게 옴) 1번 기기가 저장 → 그래도 둘 다 남아야 함
+    await t.waitForTimeout(2700);
+    await tcall(t, 'payBonus', [{ studentNums: ['3'], amount: 10, reason: '다', month: 12 }]);
+    fbOp({ op: 'slow', path: 'classes/' + cid + '/meta/rev', ms: 700 });
+    const late = tcall(t2, 'payBonus', [{ studentNums: ['3'], amount: 20, reason: '라', month: 12 }]);
+    await t.waitForTimeout(1000);
+    await tcall(t, 'payBonus', [{ studentNums: ['3'], amount: 30, reason: '마', month: 12 }]);
+    await late;
+    fbOp({ op: 'slow', path: 'classes/' + cid + '/meta/rev', ms: 0 });
+    await t.waitForTimeout(2700);
     const fin = await tcall(t, 'loadAll');
-    add('동시에 보너스 두 번: 둘 다 반영 (3,000+500+700)', fin.students.find((x) => x.num === '3').balance === 4200, fin.students.find((x) => x.num === '3').balance);
-    add('동시에: 금고도 둘 다 빠짐', fin.treasuryBalance === 49500 - 1200, fin.treasuryBalance);
+    add('두 기기가 동시에·어긋나게 보너스 13번: 모두 반영 (3,000+160)', fin.students.find((x) => x.num === '3').balance === 3160, fin.students.find((x) => x.num === '3').balance);
+    add('동시에: 금고도 모두 빠짐 (49,500-160)', fin.treasuryBalance === 49500 - 160, fin.treasuryBalance);
 
     /* ── 6. 규칙: 학생 기기가 표를 직접 고치려 하면 막힘 ── */
     const direct = await s.evaluate(async (c) => { try { const r = await fetch('/__fb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'write', ops: [['set', 'classes/' + c + '/book/학생~00', { box: { ct: 'x', iv: 'y' } }]], auth: JSON.parse(localStorage.getItem('mock-user')) }) }); return (await r.json()).code; } catch (e) { return 'err'; } }, cid);

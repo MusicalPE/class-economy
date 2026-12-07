@@ -9,6 +9,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.gs': 'text/plain', '.webmanifest': 'application/manifest+json' };
 
 export const store = new Map();
+export const slow = {};               // 경로 → 밀리초: 그 문서 읽기에 늦게 답함 (읽는 순서가 어긋나는 경우를 일부러 만들려고)
 export const denies = [];
 let lastTick = 0; const tick = () => (lastTick = Math.max(Date.now(), lastTick + 1));
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -98,6 +99,7 @@ function handle(b) {
     case 'console_set': store.set(b.path, b.data); return null;
     case 'dump': return Object.fromEntries([...store.entries()].filter(([k]) => !b.prefix || k.startsWith(b.prefix)));
     case 'denies': return denies.slice();
+    case 'slow': if (b.ms) slow[b.path] = b.ms; else delete slow[b.path]; return null;
     case 'get': if (!allowed('get', b.path, auth, null, store.get(b.path), store)) throw deny('get', b.path); return store.has(b.path) ? clone(store.get(b.path)) : null;
     case 'list': {
       if (!allowed('list', b.path + '/x', auth, null, null, store)) throw deny('list', b.path);
@@ -126,8 +128,12 @@ export function serve(port = 0) {
     if (req.url === '/__fb' && req.method === 'POST') {
       let body = ''; req.on('data', (d) => { body += d; });
       req.on('end', () => {
-        let out; try { out = { ok: true, result: handle(JSON.parse(body)) }; } catch (e) { out = { ok: false, message: e.message, code: e.code || '' }; }
-        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
+        const b = JSON.parse(body);
+        const go = () => {
+          let out; try { out = { ok: true, result: handle(b) }; } catch (e) { out = { ok: false, message: e.message, code: e.code || '' }; }
+          res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
+        };
+        if (b.op === 'get' && slow[b.path]) setTimeout(go, slow[b.path]); else go();   // 늦게 답할 때는 그 시각의 값을 돌려줌
       });
       return;
     }

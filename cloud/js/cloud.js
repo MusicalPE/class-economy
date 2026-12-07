@@ -254,7 +254,10 @@ function rebuild() {
   baseline = snapshot();
 }
 async function loadBook() {
-  const [rev, r, ib] = await Promise.all([fb.get(REV).catch(() => null), fb.listSince(BOOK, 'at', cursor), fb.list(INBOX).catch(() => [])]);
+  // 저장 차례(rev)를 반드시 먼저 읽고 그다음에 표를 읽음. 동시에 읽으면 "옛 표 + 새 차례"를 받을 수 있고,
+  // 그 상태로 저장하면 다른 기기가 방금 한 일(보너스·판매)을 덮어써 버림. 이 순서면 최악이 "새 표 + 옛 차례"라 저장이 거절되고 다시 읽음
+  const rev = await fb.get(REV).catch(() => null);
+  const [r, ib] = await Promise.all([fb.listSince(BOOK, 'at', cursor), fb.list(INBOX).catch(() => [])]);
   S.rev = rev ? rev.n || 0 : 0;
   r.docs.forEach((d) => { encDocs[d.id] = d.data; });
   cursor = r.cursor;
